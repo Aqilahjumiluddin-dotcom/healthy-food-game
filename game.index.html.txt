@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Healthy Head-Tilt Game</title>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_landmarker@0.10.0"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils@0.10.0"></script>
+    <style>
+        body { margin: 0; font-family: 'Comic Sans MS', cursive; overflow: hidden; background: #e0f7fa; text-align: center; }
+        #game-container { position: relative; width: 100vw; height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+        #webcam { position: absolute; top: 10px; right: 10px; width: 200px; border-radius: 15px; transform: scaleX(-1); border: 4px solid white; }
+        #food-display { font-size: 100px; transition: transform 0.3s ease; z-index: 10; }
+        .hint { position: absolute; bottom: 20px; font-size: 24px; color: #00796b; background: white; padding: 10px 20px; border-radius: 20px; box-shadow: 0 4px 10px rgba(0,0,0,0.1); }
+        #start-screen { position: fixed; inset: 0; background: rgba(255,255,255,0.95); z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+        button { padding: 20px 40px; font-size: 28px; cursor: pointer; border-radius: 50px; border: none; background: #4caf50; color: white; transition: 0.2s; }
+        button:hover { transform: scale(1.1); }
+        #lyrics { position: absolute; top: 20px; font-size: 32px; font-weight: bold; color: #ff5722; text-shadow: 2px 2px white; }
+    </style>
+</head>
+<body>
+
+<div id="start-screen">
+    <h1>🍎 Healthy or Unhealthy? 🍔</h1>
+    <p>Tilt your head LEFT for healthy, RIGHT for unhealthy!</p>
+    <button id="start-btn">Let's Sing & Play!</button>
+</div>
+
+<div id="game-container">
+    <div id="lyrics">"Fruits and veggies make us strong..."</div>
+    <video id="webcam" autoplay playsinline></video>
+    <div id="food-display">🍎</div>
+    <div id="explanation"></div>
+    
+    <div class="hint">⬅️ Healthy | Unhealthy ➡️</div>
+    
+    <div style="position: absolute; bottom: 100px;">
+        <button onclick="toggleAudio()" id="mute-btn">🎵 Music: ON</button>
+    </div>
+</div>
+
+<script>
+    const foodItems = [
+        { emoji: '🍎', type: 'healthy', msg: 'Apples are full of fiber!' },
+        { emoji: '🍔', type: 'unhealthy', msg: 'Burgers are okay sometimes, but not every day.' },
+        { emoji: '🍌', type: 'healthy', msg: 'Bananas give you energy!' },
+        { emoji: '🥤', type: 'unhealthy', msg: 'Soda has too much sugar!' }
+    ];
+
+    let currentIndex = 0;
+    let isMuted = false;
+    let faceLandmarker;
+    let runningMode = "IMAGE";
+    let neutralRoll = 0;
+    let canVote = true;
+
+    // AUDIO CONTEXT
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    let bgMusic, ding, oops;
+
+    async function loadAudio() {
+        // Placeholder for loading files. In a real app, use fetch().
+        // For this demo, we assume the user clicks 'Start' to resume the context.
+        await audioCtx.resume();
+    }
+
+    async function setupFaceMesh() {
+        const vision = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.0/wasm");
+        faceLandmarker = await FaceLandmarker.createFromOptions(vision, {
+            baseOptions: { modelAssetPath: `https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task` },
+            runningMode: "VIDEO"
+        });
+        setupCamera();
+    }
+
+    async function setupCamera() {
+        const video = document.getElementById("webcam");
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+        video.srcObject = stream;
+        video.addEventListener("loadeddata", predictWebcam);
+    }
+
+    async function predictWebcam() {
+        const results = faceLandmarker.detectForVideo(document.getElementById("webcam"), Date.now());
+        if (results.faceLandmarks && results.faceLandmarks[0]) {
+            const landmarks = results.faceLandmarks[0];
+            // Calculate Roll (Rotation around Z-axis) using eyes
+            const leftEye = landmarks[33]; 
+            const rightEye = landmarks[263];
+            const roll = Math.atan2(rightEye.y - leftEye.y, rightEye.x - leftEye.x);
+
+            handleTilt(roll);
+        }
+        requestAnimationFrame(predictWebcam);
+    }
+
+    function handleTilt(roll) {
+        if (!canVote) return;
+
+        const tiltThreshold = 0.15; // Sensitivity
+        const foodDisplay = document.getElementById('food-display');
+
+        if (roll < -tiltThreshold) { // TILT LEFT (Healthy)
+            checkAnswer('healthy');
+        } else if (roll > tiltThreshold) { // TILT RIGHT (Unhealthy)
+            checkAnswer('unhealthy');
+        }
+    }
+
+    function checkAnswer(choice) {
+        canVote = false;
+        const correct = choice === foodItems[currentIndex].type;
+        
+        // Play SFX (logic would trigger loaded buffers)
+        console.log(correct ? "DING!" : "OOPS!");
+        
+        document.getElementById('explanation').innerText = foodItems[currentIndex].msg;
+        
+        setTimeout(() => {
+            currentIndex = (currentIndex + 1) % foodItems.length;
+            document.getElementById('food-display').innerText = foodItems[currentIndex].emoji;
+            document.getElementById('explanation').innerText = "";
+            canVote = true;
+        }, 3000);
+    }
+
+    document.getElementById('start-btn').onclick = () => {
+        document.getElementById('start-screen').style.display = 'none';
+        loadAudio();
+        setupFaceMesh();
+    };
+
+    function toggleAudio() {
+        isMuted = !isMuted;
+        document.getElementById('mute-btn').innerText = isMuted ? "🔇 Music: OFF" : "🎵 Music: ON";
+        // Logic to mute Web Audio GainNode
+    }
+</script>
+</body>
+</html>
